@@ -3,6 +3,7 @@
 var DEF=['개인별 연습 MR','공연용 MR'],NONE='분류 없음';
 var $=function(i){return document.getElementById(i)},enc=new TextEncoder(),dec=new TextDecoder();
 var ITER=2000000,MAX=24*1024*1024,OWNER='tooson9010-spec',REPO='aujjeoda',API='https://api.github.com/repos/'+OWNER+'/'+REPO;
+var notes=null,old=[];
 var token='',branch='main',manifest=null,manifestSha=null,salt=null,key=null,items=[],dirs=[],cur='',before='',busy=false,reset=false;
 
 function say(t,ok){$('msg').textContent=t;$('msg').className=ok?'msg ok':'msg';$('msg').hidden=!t}
@@ -86,7 +87,7 @@ $('s2old').onsubmit=async function(e){
     }
     var s=unb64(manifest.salt),k=await derive(pw,s,manifest.iter);
     var man=JSON.parse(dec.decode(await unseal(k,unb64(manifest.data),'manifest')));
-    items=man.songs;dirs=man.dirs||DEF.slice();
+    items=man.songs;dirs=man.dirs||DEF.slice();notes=man.notes||null;old=man.old||[];
     items.forEach(function(x){if(!x.dir)x.dir=NONE;if(dirs.indexOf(x.dir)<0)dirs.push(x.dir)});cur=dirs[0];
     if(!sv||!sv.used)await keepToken(pw);
     key=k;salt=s;before=snap();$('oldPw').value='';$('s2old').hidden=true;$('s3').hidden=$('bar').hidden=false;render();
@@ -108,6 +109,27 @@ function setRekey(on){
 }
 $('rkB').onclick=function(){say('');setRekey(true)};
 $('rkX').onclick=function(){if(!busy){say('');setRekey(false)}};
+/* ---------- 함께 쓰는 메모 연결 ---------- */
+var NR=OWNER+'/aujjeoda-notes';
+$('ntB').onclick=function(){$('nt').hidden=!$('nt').hidden;$('ntS').textContent=notes?'연결되어 있습니다. 열쇠가 만료되었거나 바꾸고 싶을 때만 새 열쇠를 넣으세요. 메모는 그대로 유지됩니다.':'단원들이 메모를 함께 쓰려면 메모 전용 저장소와 열쇠가 필요합니다. 처음 한 번만 하면 됩니다.'};
+$('ntX').onclick=function(){$('nt').hidden=true;$('ntT').value=''};
+$('nt').onsubmit=async function(e){
+  e.preventDefault();var t=$('ntT').value.trim();if(!t||busy)return;say('');$('ntGo').disabled=true;$('ntGo').textContent='확인 중';
+  function call(m,p,b){return fetch('https://api.github.com/repos/'+p,{method:m,cache:'no-store',headers:Object.assign({Authorization:'Bearer '+t,Accept:'application/vnd.github+json'},b?{'Content-Type':'application/json'}:{}),body:b?JSON.stringify(b):undefined}).catch(function(){throw fail('GitHub에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요.')})}
+  try{
+    if(!/^[\x21-\x7e]+$/.test(t))throw fail('열쇠에 쓸 수 없는 글자가 있습니다. 다시 복사해 붙여 넣어 주세요.');
+    var r=await call('GET',NR);
+    if(r.status===401)throw fail('열쇠가 맞지 않거나 만료되었습니다.');
+    if(!r.ok)throw fail('aujjeoda-notes 저장소를 찾지 못했습니다. 저장소를 만들었는지, 열쇠를 만들 때 그 저장소를 골랐는지 확인해 주세요.');
+    if((await r.json()).private!==true)throw fail('aujjeoda-notes 저장소가 공개되어 있습니다. GitHub의 Settings 맨 아래에서 Private으로 바꾼 뒤 다시 연결해 주세요.');
+    /* 이 열쇠는 단원 모두가 쓰게 되므로 MR 저장소까지 고칠 수 있으면 받지 않음 */
+    if((await call('POST',OWNER+'/'+REPO+'/git/blobs',{content:'ok',encoding:'utf-8'})).ok)throw fail('이 열쇠는 MR 저장소도 고칠 수 있어 쓸 수 없습니다. aujjeoda-notes만 고른 열쇠를 새로 만들어 주세요.');
+    var g=await call('GET',NR+'/contents/ready.txt'),b={message:'Ready',content:btoa('ok '+Date.now())};if(g.ok)b.sha=(await g.json()).sha;
+    if(!(await call('PUT',NR+'/contents/ready.txt',b)).ok)throw fail('이 열쇠로는 메모를 저장할 수 없습니다. Contents 권한이 Read and write인지 확인해 주세요.');
+    notes={repo:NR,token:t,key:notes?notes.key:b64(rnd(32))};$('ntT').value='';$('nt').hidden=true;render();say('메모 저장소를 확인했습니다. 아래의 저장하고 올리기를 눌러야 단원들이 쓸 수 있습니다.',true);
+  }catch(x){say(x.user||'연결하지 못했습니다. 다시 시도해 주세요.')}
+  $('ntGo').disabled=false;$('ntGo').textContent='연결하기';
+};
 async function original(s){
   var aad='song:'+s.f,p='songs/'+s.f+'.bin';
   try{var r=await fetch(p,{cache:'reload'});if(r.ok)return await unseal(key,new Uint8Array(await r.arrayBuffer()),aad)}catch(e){}
@@ -123,8 +145,10 @@ $('newPw').oninput=function(){$('len').textContent=this.value.trim().length+'자
 function live(){return items.filter(function(s){return !s.del})}
 function pack(){
   var out=[];
-  dirs.forEach(function(d){live().forEach(function(s){if(s.dir===d)out.push({f:s.f,title:s.title.trim()||'제목 없음',dur:s.dur,type:s.type,dir:d})})});
-  return {dirs:dirs,songs:out};
+  dirs.forEach(function(d){live().forEach(function(s){if(s.dir===d)out.push({f:s.f,title:s.title.trim()||'제목 없음',dur:s.dur,type:s.type,dir:d,n:s.n})})});
+  /* 지운 곡의 메모 번호를 기억해 두었다가, 같은 제목으로 다시 올리면 메모를 이어 줌 */
+  var used=out.map(function(x){return x.n||x.f}),o=old.concat(items.filter(function(s){return s.del}).map(function(s){return {t:s.title,n:s.n||s.f}})).filter(function(x){return used.indexOf(x.n)<0}).slice(-300);
+  var p={dirs:dirs,songs:out};if(notes)p.notes=notes;if(o.length)p.old=o;return p;
 }
 function snap(){return JSON.stringify(pack())}
 /* ---------- 폴더 ---------- */
@@ -159,10 +183,14 @@ async function addFiles(fs,into){
   for(var f of fs){
     if(f.size>MAX){big.push(f.name);continue}
     var type=f.type||TYPES[(f.name.split('.').pop()||'').toLowerCase()]||'';
-    try{var d=await probe(new Blob([f],{type:type}));items.push({f:hex(rnd(8)),title:f.name.replace(/\.[^.]+$/,'').normalize('NFC'),dur:d,type:type,file:f,dir:dirs.indexOf(into)<0?cur:into});render()}
+    try{var d=await probe(new Blob([f],{type:type}));items.push({f:hex(rnd(8)),title:f.name.replace(/\.[^.]+$/,'').normalize('NFC'),dur:d,type:type,file:f,dir:dirs.indexOf(into)<0?cur:into,n:heir(f.name.replace(/\.[^.]+$/,'').normalize('NFC'))});render()}
     catch(e){bad.push(f.name)}
   }
   say([big.length?'24MB가 넘어 넣지 못했습니다: '+big.join(', ')+'. mp3로 바꿔 주세요.':'',bad.length?'재생할 수 없는 파일입니다: '+bad.join(', '):''].join(' ').trim());
+}
+function heir(title){
+  var used=live().map(function(s){return s.n||s.f}),c=old.concat(items.filter(function(s){return s.del}).map(function(s){return {t:s.title,n:s.n||s.f}})).filter(function(x){return x.t===title&&used.indexOf(x.n)<0});
+  return c.length?c[c.length-1].n:undefined;
 }
 function byName(a,b){return a.normalize('NFC').localeCompare(b.normalize('NFC'),'ko',{numeric:true})}
 
@@ -225,7 +253,7 @@ function render(){
   ul=$('list');ul.textContent='';
   if(!v.length)ul.append(el('li','empty',query?'제목이 맞는 곡이 없습니다.':'이 폴더는 비어 있습니다. 곡 추가를 누르거나 MR 파일을 여기로 끌어다 놓으세요.'));
   v.forEach(function(s){ul.append(row(s))});
-  $('file').disabled=busy;$('newPw').disabled=busy||!!rk||(!!key&&!rekey);$('rkB').disabled=$('rkX').disabled=busy;$('rkB').hidden=rekey||!key;paint();summary();
+  $('file').disabled=busy;$('newPw').disabled=busy||!!rk||(!!key&&!rekey);$('rkB').disabled=$('rkX').disabled=$('ntB').disabled=$('ntGo').disabled=busy;$('rkB').hidden=rekey||!key;paint();summary();
 }
 function row(s){
   var li=el('li',s.del?'del':'');li.song=s;
@@ -278,7 +306,7 @@ addEventListener('dragover',function(e){if(hasFiles(e))e.preventDefault()});
 addEventListener('drop',function(e){if(hasFiles(e))e.preventDefault()});
 function changed(){return snap()!==before||reset||rekey}
 function summary(){
-  var a=items.filter(function(s){return s.file}),d=items.length-live().length,p=[];if(rekey)p.push('비밀번호 변경');
+  var a=items.filter(function(s){return s.file}),d=items.length-live().length,p=[];if(rekey)p.push('비밀번호 변경');if(JSON.stringify(notes)!==JSON.stringify(JSON.parse(before||'{}').notes||null))p.push('메모 연결');
   if(a.length)p.push('추가 '+a.length+'곡 ('+Math.ceil(a.reduce(function(n,s){return n+s.file.size},0)/1048576)+'MB)');
   if(d)p.push('삭제 '+d+'곡');
   if(!busy)$('sum').textContent=p.length?p.join(', '):changed()?'제목, 순서 또는 폴더가 바뀌었습니다':'바뀐 내용이 없습니다';
@@ -318,7 +346,7 @@ $('go').onclick=async function(){
       catch(e){if(tries<2&&(e.status===422||e.status===409))continue;throw e}
     }
     manifest=JSON.parse(text);reset=false;key=useKey;salt=useSalt;if(needSave){await keepToken($('newPw').value);needSave=false;rekey=false;rk=null;$('rkN').hidden=true;$('pwT').textContent='단원 비밀번호 정하기';$('newPw').value='';$('s2new').hidden=true}
-    items=live();sel.clear();items.forEach(function(x){delete x.file;delete x.sha});before=snap();
+    old=pack().old||[];items=live();sel.clear();items.forEach(function(x){delete x.file;delete x.sha});before=snap();
     var chk=await readManifest();manifestSha=chk&&chk.sha;
     step('',100);say('저장했습니다. 연습실에 반영되기를 기다리는 중입니다. 보통 1~2분 걸립니다.',true);
     published(text);

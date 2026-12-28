@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; media-src blob:; img-src 'self' data:; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://api.github.com; media-src blob:; img-src 'self' data:; form-action 'none'; base-uri 'none'">
 <title>MR 연습실</title>
 <link rel="icon" href="images/icon.png">
 <link rel="apple-touch-icon" href="images/icon.png">
 <meta name="apple-mobile-web-app-title" content="MR 연습실">
-<link rel="stylesheet" href="src/style.css?v=10">
+<link rel="stylesheet" href="src/style.css?v=21">
 </head>
 <body>
 <main id="login" hidden>
@@ -57,56 +57,90 @@
     <section id="playerView" aria-label="재생">
       <p class="empty" id="empty">재생할 곡이나 재생목록을 고르세요.</p>
       <div id="player" hidden>
-        <div class="head"><button id="back">목록</button><div style="min-width:0"><h2 id="title"></h2><p class="from" id="from"></p></div></div>
+        <div class="head"><button id="back">← 뒤로</button><div style="min-width:0"><h2 id="title"></h2><p class="from" id="from"></p></div></div>
         <div class="panel">
           <canvas id="wave" tabindex="0" role="slider" aria-label="재생 위치" aria-valuemin="0"></canvas>
-          <div class="now"><b id="cur">0:00.0</b><span id="dur"></span></div>
+          <div class="now"><b id="cur">0:00.0</b><span id="dots" aria-hidden="true"></span><span id="dur"></span></div>
           <div class="play">
             <button id="prev">이전 곡</button>
             <button id="play" class="primary">재생</button>
             <button id="next">다음 곡</button>
           </div>
           <div class="seg" id="modes" style="margin-top:12px" role="group" aria-label="반복 방식"><button data-m="sec">구간 반복</button><button data-m="one">한 곡 반복</button><button data-m="list">목록 반복</button></div>
+        </div>
+        <div id="tools" role="group" aria-label="연습 도구">
+          <button data-p="sec"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12V9a3 3 0 0 1 3-3h13m-3-3 3 3-3 3M20 12v3a3 3 0 0 1-3 3H4m3 3-3-3 3-3"/></svg>구간</button>
+          <button data-p="met"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.500 3h7L19 21H5zM7 15h10M12 15l6-9"/></svg>박자</button>
+          <button data-p="rec"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"/></svg>녹음</button>
+          <button data-p="note"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v11l-5 5H5zM14 20v-5h5M8.500 9h7M8.500 13h4"/></svg>메모</button>
+          <button data-p="list"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.500 6h.01M4.500 12h.01M4.500 18h.01"/></svg>재생목록</button>
+        </div>
+        <div class="tool" id="p-sec">
+          <div id="secBox"><h3>저장한 구간</h3><ul id="secs"></ul></div>
+          <div id="secOff"><p class="note">구간 반복을 켜면 반복할 시작점과 끝점을 정할 수 있습니다.</p><button id="secOn" class="wide">구간 반복 켜기</button></div>
+          <div id="secTools">
+            <div class="ab">
+              <div><h3>시작점</h3><div class="v" id="aV"></div><button class="set" id="setA">지금 위치로</button></div>
+              <div><h3>끝점</h3><div class="v" id="bV"></div><button class="set" id="setB">지금 위치로</button></div>
+            </div>
+            <form class="row" id="secForm"><input type="text" id="secName" maxlength="40" placeholder="예: 2절 후렴" aria-label="구간 이름"><button class="primary">구간 저장</button></form>
+            <details class="fine"><summary>세밀하게 조정</summary>
+              <div class="fr"><span>시작점</span><div class="nudge" data-k="a"></div></div>
+              <div class="fr"><span>끝점</span><div class="nudge" data-k="b"></div></div>
+  <div class="row wrap2"><button id="toA">구간 처음부터</button><button id="zoom" class="toggle" aria-pressed="false">구간 확대</button><button id="whole">곡 전체로</button></div>
+            </details>
+          </div>
           <div class="opts">
             <label>재생 속도<select id="rate"><option value="0.5">0.5배</option><option value="0.6">0.6배</option><option value="0.7">0.7배</option><option value="0.8">0.8배</option><option value="0.9">0.9배</option><option value="1" selected>원래 속도</option><option value="1.1">1.1배</option><option value="1.25">1.25배</option></select></label>
             <label>반복 사이 쉼<select id="gap"><option value="0">없음</option><option value="1">1초</option><option value="2">2초</option><option value="3">3초</option><option value="5">5초</option><option value="10">10초</option></select></label>
           </div>
         </div>
-        <div id="secTools">
-        <div class="panel">
-          <div class="ab">
-            <div><h3>시작점</h3><div class="v" id="aV"></div><button class="set" id="setA">지금 위치로</button><div class="nudge" data-k="a"></div></div>
-            <div><h3>끝점</h3><div class="v" id="bV"></div><button class="set" id="setB">지금 위치로</button><div class="nudge" data-k="b"></div></div>
+        <div class="tool" id="p-met">
+          <div class="qh"><h3>메트로놈</h3><button id="metOn" class="toggle" aria-pressed="false">꺼짐</button></div>
+          <button id="tap">노래를 들으며 박자에 맞춰 누르기</button>
+          <p class="note" id="tapN"></p>
+          <div class="opts">
+            <div><label for="bpm">빠르기 (BPM)</label><div class="step"><button id="bpmD" aria-label="빠르기 1 줄이기">−</button><input type="number" id="bpm" min="30" max="300" step="0.1" inputmode="decimal"><button id="bpmU" aria-label="빠르기 1 늘리기">+</button></div></div>
+            <label>예비박<select id="cnt"><option value="0">없음</option><option value="3">3번</option><option value="4">4번</option><option value="6">6번</option><option value="8">8번</option></select></label>
+            <label class="full">메트로놈 소리<input type="range" id="mvol" min="0" max="100"></label>
           </div>
-          <div class="row" style="margin-top:14px;flex-wrap:wrap"><button id="toA">구간 처음부터</button><button id="zoom" class="toggle" aria-pressed="false">구간 확대</button><button id="whole">곡 전체로</button></div>
+          <p class="note">예비박은 구간이나 곡이 시작되기 전에 먼저 울립니다. 빠르기를 먼저 맞춰 주세요.</p>
+          <details class="fine"><summary>박이 조금 어긋날 때</summary><div class="step three"><button id="offD">앞으로</button><button id="offU">뒤로</button><button id="one">지금 이 순간에 맞추기</button></div></details>
         </div>
-        <div class="panel">
-          <h3>저장한 구간</h3>
-          <form class="row" id="secForm"><input type="text" id="secName" maxlength="40" placeholder="예: 2절 후렴" aria-label="구간 이름"><button class="primary">구간 저장</button></form>
-          <ul id="secs"></ul>
-        </div>
-        </div>
-        <div class="panel" id="met">
-          <div class="qh"><h3>메트로놈</h3><span id="dots" aria-hidden="true"></span><button id="metOn" class="toggle" aria-pressed="false">꺼짐</button></div>
-          <div id="metBody" hidden>
-            <button id="tap">노래를 들으며 박자에 맞춰 누르기</button>
-            <p class="note" id="tapN">첫 박(강박)부터 8번 이상 누르면 빠르기와 첫 박이 자동으로 맞춰집니다.</p>
+        <div class="tool" id="p-rec">
+          <button id="recB">녹음하기</button>
+          <p class="note" id="recN"></p>
+          <ul id="recs"></ul>
+          <details id="mix" hidden><summary>소리 크기와 박자 맞추기</summary>
             <div class="opts">
-              <div><label for="bpm">빠르기 (BPM)</label><div class="step"><button id="bpmD" aria-label="빠르기 1 줄이기">−</button><input type="number" id="bpm" min="30" max="300" step="0.1" inputmode="decimal"><button id="bpmU" aria-label="빠르기 1 늘리기">+</button></div></div>
-              <label>박자<select id="beats"><option value="2">2박자</option><option value="3">3박자</option><option value="4">4박자</option><option value="5">5박자</option><option value="6">6박자</option><option value="7">7박자</option></select></label>
-              <div><label>박 위치 미세 조정</label><div class="step two"><button id="offD">앞으로</button><button id="offU">뒤로</button></div></div>
-              <label>메트로놈 소리<input type="range" id="mvol" min="0" max="100"></label>
+              <label>내 목소리<input type="range" id="vvol" min="0" max="100"></label>
+              <label id="mrvL">MR 소리<input type="range" id="mrvol" min="0" max="100"></label>
+              <div class="full"><label>내 목소리가 MR과 어긋나 들릴 때 <span id="adjV"></span></label><div class="step two"><button id="adjD">목소리가 늦어요</button><button id="adjU">목소리가 빨라요</button></div></div>
             </div>
-            <button id="one" class="wide">지금 위치를 첫 박으로</button>
-          </div>
+            <p class="note" id="recU"></p>
+            <button id="recClr" class="link" hidden>별표 없는 녹음 모두 지우기</button>
+          </details>
         </div>
-        <div class="panel" id="qBox"><div class="qh"><h3 id="qName"></h3><span id="qN"></span></div><ul id="queue" class="list"></ul></div>
+        <div class="tool" id="p-note">
+          <form id="memoF">
+            <textarea id="memoX" rows="2" maxlength="300" placeholder="예: 여기서 숨" aria-label="메모"></textarea>
+            <div class="mr"><label class="remember"><input type="checkbox" id="memoAt" checked><span><b id="markAt">0:00.0</b>에 붙이기</span></label><button class="primary">추가</button></div>
+            <div class="mr" id="whoB"><label for="who">내 이름</label><input type="text" id="who" maxlength="12" placeholder="누가 썼는지 표시됩니다"></div>
+          </form>
+          <p class="note" id="memoS" role="status"></p>
+          <button id="memoUp" class="wide" hidden></button>
+          <ul id="memos"></ul>
+        </div>
+        <div class="tool" id="p-list">
+          <div id="qBox"><div class="qh"><h3 id="qName"></h3><span id="qN"></span></div><ul id="queue" class="list"></ul></div>
+        </div>
       </div>
     </section>
   </div>
 </div>
+<div id="cue" aria-hidden="true" hidden></div>
 <div id="mini" hidden><button id="miniT"></button><button id="miniP" class="primary">재생</button></div>
 <audio id="audio" preload="auto" playsinline></audio>
-<script src="src/app.js?v=11"></script>
+<script src="src/app.js?v=21"></script>
 </body>
 </html>
