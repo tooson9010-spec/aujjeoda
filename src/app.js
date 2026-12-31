@@ -157,7 +157,7 @@ async function unlock(k){
       /* 관리자가 지웠다가 다시 올린 곡이면 구간, 박자, 메모, 녹음을 이어받음 */
       var o=left.find(function(x){return x.title===m.title&&Math.abs(x.dur-m.dur)<1});
       if(o){
-        left.splice(left.indexOf(o),1);['rate','secs','met','note','marks','memo','memoC','ops','recs'].forEach(function(k){if(o[k]!=null)s[k]=o[k]});
+        left.splice(left.indexOf(o),1);['rate','key','secs','met','note','marks','memo','memoC','ops','recs'].forEach(function(k){if(o[k]!=null)s[k]=o[k]});
         s.a=Math.min(o.a,m.dur-MIN);s.b=o.b>=o.dur-.05?m.dur:Math.min(o.b,m.dur);
         lists.forEach(function(p){p.ids=p.ids.map(function(x){return x===o.id?id:x})});if(lists.length)saveLists();
         if(db)tx(['songs','files'],'readwrite',function(t){t.objectStore('songs').delete(o.id);t.objectStore('files').delete(o.id)}).catch(function(){});
@@ -254,6 +254,7 @@ async function openSong(s,play,stay){
   if(!stay)showPlayer();
   if(s===cur&&ready){renderFrom();renderList();if(play){seek(beginAt());start()}return}
   pause();if(play&&!stay){prime();if(s.met&&(s.met.on||s.met.cnt))metInit()}
+  if(play&&s.key)keyRoute();
   var no=++loadNo;cur=s;zoom=false;ready=false;lastT=beginAt();ui();say('');
   $('zoom').setAttribute('aria-pressed','false');
   $('empty').hidden=true;$('player').hidden=false;$('title').textContent=$('miniT').textContent=s.title;
@@ -266,7 +267,7 @@ async function openSong(s,play,stay){
   if(!blob){closeSong();renderList();say(s.shared?'MR을 불러오지 못했습니다. 인터넷 연결을 확인하고 곡을 다시 눌러 주세요.':'저장된 파일을 찾지 못했습니다. 파일을 다시 추가해 주세요.');return}
   nextUp=null;if(url)URL.revokeObjectURL(url);
   url=URL.createObjectURL(blob);
-  au.onloadedmetadata=function(){if(no!==loadNo||ready)return;ready=true;ui();applyRate();seek(beginAt());media();if(play)start();prefetch()};
+  au.onloadedmetadata=function(){if(no!==loadNo||ready)return;ready=true;ui();applyRate();seek(beginAt());media();showKey();if(keyRt||s.key)keyRoute().then(function(ok){if(ok)applyKey(s.key||0)});if(play)start();prefetch()};
   au.src=url;au.load();
   if(!s.peaks){var p=await makePeaks(blob);if(p){s.peaks=p;save(s)}draw()}
 }
@@ -305,6 +306,7 @@ function start(){
   if(c&&ac&&Math.abs(au.currentTime-beginAt())<.06)countIn();else go();
 }
 function go(){
+  if(keyRt&&ac&&ac.state!=='running')ac.resume().catch(function(){});
   goAt=ac&&ac.state==='running'?ac.currentTime:null;goPos=au.currentTime;
   var p=au.play();if(p)p.catch(function(e){if(e&&e.name==='AbortError')return;pause();say('재생을 시작하지 못했습니다. 재생 버튼을 다시 눌러 주세요.')});
 }
@@ -318,7 +320,7 @@ async function countIn(){
   metStop();
   var m=cur.met,r=cur.rate,per=60/m.bpm,a=au.currentTime,lat=Math.min(.3,ac.outputLatency||ac.baseLatency||0);
   var k0=Math.ceil((a-.05-m.off)/per),n=m.cnt,T0=ac.currentTime+.1+lat+(a-(m.off+(k0-n)*per))/r;count=[];
-  for(var k=k0-n;k<k0;k++){var at=T0+(m.off+k*per-a)/r;click(at-lat);count.push({at:at,n:k-k0+n+1})}
+  for(var k=k0-n;k<k0;k++){var at=T0+(m.off+k*per-a)/r;click(at-lat+kD);count.push({at:at,n:k-k0+n+1})}
   timer=setTimeout(function(){timer=null;count=null;if(playing)go()},Math.max(0,(T0-ac.currentTime-prefs.lat)*1000));
 }
 function pause(){
@@ -421,14 +423,50 @@ function met(){
   if(m.beats){if(m.cnt===1||m.cnt===2)m.cnt=[3,4,6,8].reduce(function(p,x){return Math.abs(x-m.cnt*m.beats)<Math.abs(p-m.cnt*m.beats)?x:p});delete m.beats}
   return m;
 }
+function mkAC(){
+  if(ac)return true;
+  try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}
+  var C=window.AudioContext||window.webkitAudioContext;if(!C)return false;
+  ac=new C();gain=ac.createGain();gain.connect(ac.destination);setVol();return true;
+}
 function metInit(){
-  if(!ac){
-    try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}
-    var C=window.AudioContext||window.webkitAudioContext;if(!C)return;
-    ac=new C();gain=ac.createGain();gain.connect(ac.destination);setVol();
-  }
+  if(!mkAC())return;
   if(ac.state!=='running')ac.resume().catch(function(){});
 }
+/* 키 바꾸기: MR을 음높이 처리 경로로 한 번 연결해 두고, 키 값만 바꿔 씀 (속도는 그대로) */
+var keyP=null,keyRt=null,kD=0;
+function keyRoute(){
+  if(!keyP)keyP=buildRoute();
+  return keyP;
+}
+async function buildRoute(){
+  if(!mkAC())return false;
+  try{
+    await ac.audioWorklet.addModule('src/vendor/soundtouch-processor.js');
+    var node=new AudioWorkletNode(ac,'soundtouch-processor',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[2],processorOptions:{sampleBufferType:'circular'}});
+    node.parameters.get('playbackRate').value=1;
+    var out=ac.createGain(),src=ac.createMediaElementSource(au);
+    src.connect(node);node.connect(out);out.connect(ac.destination);
+    keyRt={node:node,out:out};
+    mrOut();applyKey(cur?cur.key||0:0);
+    return true;
+  }catch(e){keyP=null;return false}
+}
+/* 음높이 처리 경로를 거치면 MR이 그만큼 늦게 들리므로, 메트로놈 클릭 시각을 그 지연만큼 보정 */
+function applyKey(v){
+  if(!keyRt)return;
+  keyRt.node.parameters.get('pitchSemitones').value=v;
+  kD=.133-.0026*v;
+}
+function mrOut(){if(keyRt){au.volume=1;keyRt.out.gain.value=rec&&rec.phase==='play'?prefs.mrvol/100:1}}
+function showKey(){var v=cur&&cur.key||0;$('keyV').textContent=v?(v>0?'+':'−')+Math.abs(v):'원래'}
+function setKey(v){
+  if(!cur)return;
+  cur.key=Math.max(-6,Math.min(6,Math.round(v)));save(cur);showKey();
+  var s=cur;keyRoute().then(function(ok){if(ok&&cur===s)applyKey(s.key||0)});
+}
+$('keyD').onclick=function(){if(cur)setKey((cur.key||0)-1)};
+$('keyU').onclick=function(){if(cur)setKey((cur.key||0)+1)};
 function setVol(){if(gain){var v=prefs.mvol/100;gain.gain.value=v*v*1.6}}
 function metStop(){
   if(ac)ticks.forEach(function(x){if(x.at>ac.currentTime)try{x.o.stop(0)}catch(e){}});
@@ -449,7 +487,7 @@ function metTick(){
   var end=t+((document.hidden?1.3:.13)+lat)*r,lim=prefs.mode==='sec'&&t<cur.b?cur.b-.02:cur.dur;
   for(var n=0;n<40;n++){
     var b=m.off+nextK*per;if(b>end||b>=lim)break;
-    if(b>=0)click(Math.max(now,anchor+b/r-lat));
+    if(b>=0)click(Math.max(now,anchor+b/r-lat+kD));
     nextK++;
   }
   if(ticks.length>60)ticks=ticks.filter(function(x){return x.at>now-.2});
@@ -558,8 +596,8 @@ async function listen(r){
   if(!vgain){vgain=ac.createGain();vgain.connect(ac.destination)}
   rec={phase:'play',r:r,buf:buf};mixVol();au.defaultPlaybackRate=au.playbackRate=r.rate;seek(r.from);start();renderRecs();
 }
-function endListen(x){au.volume=1;if(cur&&ready){applyRate();seek(x.r.from)}renderRecs()}
-function mixVol(){var v=prefs.vvol/100;if(vgain)vgain.gain.value=v*v*3;if(rec&&rec.phase==='play')au.volume=prefs.mrvol/100}
+function endListen(x){au.volume=1;mrOut();if(cur&&ready){applyRate();seek(x.r.from)}renderRecs()}
+function mixVol(){var v=prefs.vvol/100;if(vgain)vgain.gain.value=v*v*3;if(rec&&rec.phase==='play')au.volume=prefs.mrvol/100;mrOut()}
 function voiceStop(){if(voice){try{voice.n.stop()}catch(e){}voice=null}}
 function voiceTick(t){
   if(!ac||ac.state!=='running'||au.seeking||au.readyState<3){voiceStop();return}

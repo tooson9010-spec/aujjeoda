@@ -224,3 +224,8 @@ textarea{width:100%;border:1px solid var(--line);border-radius:12px;padding:10px
 #recs .sure{background:#c22f25;border-color:#c22f25;color:#fff}
 
 #recs button.star{font-size:1.15rem;min-width:42px}
+/* 키 조절 */
+.keyrow{display:flex;align-items:center;justify-content:center;gap:12px;margin:14px 0 0}
+.keyrow .klab{font-size:.9rem;color:var(--soft)}
+.keyrow button{min-width:48px;padding:0 12px;border-radius:24px;font-size:1.1rem}
+#keyV{min-width:64px;text-align:center;font-weight:700;font-variant-numeric:tabular-nums}

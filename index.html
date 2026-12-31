@@ -9,7 +9,7 @@
 <link rel="icon" href="images/icon.png">
 <link rel="apple-touch-icon" href="images/icon.png">
 <meta name="apple-mobile-web-app-title" content="MR 연습실">
-<link rel="stylesheet" href="src/style.css?v=21">
+<link rel="stylesheet" href="src/style.css?v=22">
 </head>
 <body>
 <main id="login" hidden>
@@ -67,6 +67,7 @@
             <button id="next">다음 곡</button>
           </div>
           <div class="seg" id="modes" style="margin-top:12px" role="group" aria-label="반복 방식"><button data-m="sec">구간 반복</button><button data-m="one">한 곡 반복</button><button data-m="list">목록 반복</button></div>
+          <div class="keyrow" role="group" aria-label="키 조절"><span class="klab">키</span><button id="keyD" type="button" aria-label="반음 내리기">−</button><span id="keyV" aria-live="polite">원래</span><button id="keyU" type="button" aria-label="반음 올리기">+</button></div>
         </div>
         <div id="tools" role="group" aria-label="연습 도구">
           <button data-p="sec"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12V9a3 3 0 0 1 3-3h13m-3-3 3 3-3 3M20 12v3a3 3 0 0 1-3 3H4m3 3-3-3 3-3"/></svg>구간</button>
@@ -141,6 +142,6 @@
 <div id="cue" aria-hidden="true" hidden></div>
 <div id="mini" hidden><button id="miniT"></button><button id="miniP" class="primary">재생</button></div>
 <audio id="audio" preload="auto" playsinline></audio>
-<script src="src/app.js?v=21"></script>
+<script src="src/app.js?v=22"></script>
 </body>
 </html>
